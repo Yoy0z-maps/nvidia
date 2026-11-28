@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.1",
+  "status": "partial",
+  "errors": ["[가상] 가설이 5개보다 적습니다."],
+  "request_id": "00000000-0000-4000-8000-000000000001",
+  "insights": [
+    {
+      "insight_id": "INS-01",
+      "tier": 2,
+      "item_ids": ["FLD-001"],
+      "hypothesis": "[가상] 증산이 후공정 장비 수요로 이어질 수 있다",
+      "path": ["[가상] SK하이닉스 증산", "[가상] 후공정 장비 발주", "[가상] 장비 업체 매출"],
+      "impact": "positive",
+      "evidence_status": "verified",
+      "evidence": [
+        {
+          "chunk_id": "00000000-20990101000001-0042",
+          "company": "[가상] 예시기업",
+          "section": "II. 사업의 내용 > 주요 제품",
+          "quote": "[가상] 테스트용 인용문입니다. 실제 공시 내용이 아닙니다.",
+          "source_url": "https://example.com/doc",
+          "report": "[가상] 사업보고서 (2098.12)",
+          "date": "2099-01-01"
+        }
+      ]
+    },
+    {
+      "insight_id": "INS-02",
+      "tier": 3,
+      "item_ids": ["CAT-001", "COM-00000000"],
+      "hypothesis": "[가상] 근거를 확인하지 못한 가설의 예시",
+      "path": ["[가상] SK하이닉스 증산", "[가상] 전력 수요 변화"],
+      "impact": "unclear",
+      "evidence_status": "unverified",
+      "evidence": []
+    }
+  ]
+}

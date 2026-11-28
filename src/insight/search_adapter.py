@@ -26,6 +26,7 @@ from src.storage import Storage
 DEFAULT_QUOTA = 5  # 기업당 남길 청크 수 (PRD [4] 3단계의 k=5)
 
 CORP_CODE = r"^\d{8}$"
+CHUNK_ID = r"^\d{8}-\d{14}-\d{4,}$"  # corp_code-rcept_no-문서 안 순번
 
 BROKEN = "�"  # 청크를 토큰 단위로 자를 때 한글 한 글자가 잘리면 남는 글자
 SHINGLE = 5  # 비슷한 청크를 비교하는 조각 길이 (공백을 뺀 글자 수)
@@ -44,7 +45,7 @@ class _Model(BaseModel):
 class C4Chunk(_Model):
     """search()가 돌려주는 한 건 = chunks.jsonl 한 줄 + score (PRD C4)."""
 
-    chunk_id: str = Field(pattern=r"^\d{8}-\d{14}-\d{4,}$")  # corp_code-rcept_no-문서 안 순번
+    chunk_id: str = Field(pattern=CHUNK_ID)
     corp_code: str = Field(pattern=CORP_CODE)
     item_ids: list[str]
     company: str = Field(min_length=1)
