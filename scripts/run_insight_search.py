@@ -55,6 +55,12 @@ def main() -> int:
     search = search_adapter.make_c4_search(app.retriever, app.storage,
                                            search_adapter.item_ids_by_corp(pool.model_dump()))
     start = time.perf_counter()
+    try:
+        app.retriever.prime_queries(r.query for r in requests)  # 검색어 임베딩을 한 번에 받는다
+    except Exception as exc:  # 실패해도 검색할 때 하나씩 임베딩한다
+        print(f"검색어 묶음 임베딩 실패 ({type(exc).__name__}). 하나씩 임베딩합니다.", file=sys.stderr)
+    seconds["embed_queries"] = time.perf_counter() - start
+    start = time.perf_counter()
     result = search_adapter.retrieve(search, requests)
     seconds["search"] = time.perf_counter() - start
 

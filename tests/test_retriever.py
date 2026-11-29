@@ -94,6 +94,31 @@ def test_retrieval_budget(settings, storage):
     assert raised and r.cache_hits == 1
 
 
+def test_prime_queries_embeds_once_and_search_reuses_vectors(settings, storage):
+    seed_docs(storage, DOCS)
+    emb = FakeEmbedder()
+    r, *_ = build(settings, storage, emb)
+    queries = ["HBM 적층 장비", "DRAM 수요", "HBM 적층 장비"]
+    expected = [x.model_dump() for x in r.search(queries[0], top_k=3)]
+    calls, texts = emb.calls, len(emb.texts)
+
+    added = r.prime_queries(queries)  # 첫 검색어는 위에서 이미 임베딩했다
+    assert added == 1 and emb.calls == calls + 1 and emb.texts[texts:] == ["DRAM 수요"]
+    r.search("DRAM 수요", top_k=3)
+    assert emb.calls == calls + 1 and r.prime_queries(queries) == 0
+    assert [x.model_dump() for x in r.search(queries[0], top_k=3)] == expected
+
+
+def test_primed_vector_equals_single_query_vector(settings, storage):
+    seed_docs(storage, DOCS)
+    r, *_ = build(settings, storage)  # batch_size=2라 두 묶음으로 나뉜다
+    queries = ["HBM 메모리", "본더 장비", "언더필 소재"]
+
+    assert r.prime_queries(queries) == 3
+    for q in queries:
+        assert np.array_equal(r._query_vector(q), r.emb_store.embedder.embed([q])[0])
+
+
 def test_model_change_does_not_mix_vectors(settings, storage):
     seed_docs(storage, DOCS)
     r, vs, es, _ = build(settings, storage, FakeEmbedder(dims=64, model="fake-a"))
