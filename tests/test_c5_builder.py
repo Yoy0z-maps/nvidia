@@ -1,0 +1,150 @@
+"""[4] C5 조립 테스트. 입력·가설·인용문은 모두 가상이다."""
+import pytest
+
+from src.insight.c5 import C5
+from src.insight.c5_builder import build_c5
+from src.insight.hypothesis_generator import PURPOSE, HypothesisDraft, draft_hypotheses
+from src.insight.hypothesis_input import build_hypothesis_input
+from tests.fake_llm import FakeLLM
+from tests.test_hypothesis_input import corp_codes_of, load_c1, make_plan, make_result
+
+
+def make_input(errors=()):
+    plan = make_plan()
+    return build_hypothesis_input(load_c1(), plan, make_result(corp_codes_of(plan), errors=errors))
+
+
+def evidence_for(hin, item_id):
+    """항목의 회사 청크 1개를 그대로 인용한 근거."""
+    code = hin.items[item_id].corp_codes[0]
+    eid, chunk = next((i, c) for i, c in hin.chunks.items() if c.corp_code == code)
+    return {"id": eid, "quote": chunk.text.split("\n")[0]}
+
+
+def row(hin, item_ids=None, name="[가상] 가설", verified=True, **changes):
+    item_ids = item_ids or [next(iter(hin.items))]
+    base = {"item_ids": item_ids, "hypothesis": name, "path": ["[가상] 출발", "[가상] 도착"], "impact": "mixed",
+            "evidence": [evidence_for(hin, item_ids[0])] if verified else []}
+    return base | changes
+
+
+def build(hin, rows, llm_error=""):
+    got = build_c5(hin, HypothesisDraft.model_validate({"insights": rows}), llm_error)
+    assert C5.model_validate(got.model_dump()) == got  # 파일로 저장했다가 다시 읽어도 규칙을 지킨다
+    return got
+
+
+def by_tier(hin, tier):
+    return next(i for i, t in hin.items.items() if t.tier == tier)
+
+
+def test_five_clean_hypotheses_are_ok_and_code_fills_values():
+    hin = make_input()
+    got = build(hin, [row(hin, name=f"[가상] 가설 {n}") for n in range(5)])
+
+    assert got.status == "ok" and got.errors == [] and got.request_id == hin.request_id
+    assert [i.insight_id for i in got.insights] == ["INS-01", "INS-02", "INS-03", "INS-04", "INS-05"]
+    assert all(i.evidence_status == "verified" and i.evidence[0].date == "2099-01-02" for i in got.insights)
+
+
+def test_tier_is_farthest_item_and_cards_are_sorted_by_tier():
+    hin = make_input()
+    near, far = by_tier(hin, 1), by_tier(hin, 3)
+    got = build(hin, [row(hin, [near, far], name="[가상] 섞인 가설"), row(hin, [near], name="[가상] 가까운 가설")])
+
+    assert [(i.hypothesis, i.tier) for i in got.insights] == [("[가상] 가까운 가설", 1), ("[가상] 섞인 가설", 3)]
+
+
+def test_rejected_quote_keeps_card_as_unverified_and_makes_partial():
+    hin = make_input()
+    bad = row(hin, name="[가상] 지어낸 인용", evidence=[{"id": "E01", "quote": "원문에는 없는 지어낸 인용문입니다."}])
+    got = build(hin, [*[row(hin, name=f"[가상] 가설 {n}") for n in range(5)], bad])
+
+    card = next(i for i in got.insights if i.hypothesis == "[가상] 지어낸 인용")
+    assert card.evidence_status == "unverified" and card.evidence == []
+    assert got.status == "partial" and got.errors == [f"{card.insight_id}: E01: 인용문이 원문에 없어 제외했습니다."]
+
+
+def test_card_without_evidence_is_normal_unverified():
+    hin = make_input()
+    got = build(hin, [row(hin, name=f"[가상] 가설 {n}", verified=n > 0) for n in range(5)])
+
+    assert got.status == "ok" and [i.evidence_status for i in got.insights].count("unverified") == 1
+
+
+@pytest.mark.parametrize("changes, expected", [
+    ({"item_ids": ["COM-99999999"]}, "분석 대상 항목이 없어"),
+    ({"item_ids": []}, "분석 대상 항목이 없어"),
+    ({"hypothesis": "  "}, "가설 문장이 비어"),
+    ({"path": ["[가상] 출발", " "]}, "2단계보다 짧아"),
+])
+def test_unusable_draft_is_dropped_with_reason(changes, expected):
+    hin = make_input()
+    got = build(hin, [row(hin) | changes, row(hin, name="[가상] 남는 가설")])
+
+    assert [i.hypothesis for i in got.insights] == ["[가상] 남는 가설"] and got.insights[0].insight_id == "INS-01"
+    assert got.errors[0].startswith("초안 1번 가설") and expected in got.errors[0]
+    assert got.status == "partial" and "5개보다 적습니다" in got.errors[-1]
+
+
+def test_unknown_item_is_removed_but_card_stays():
+    hin = make_input()
+    first = next(iter(hin.items))
+    got = build(hin, [row(hin) | {"item_ids": [first, "COM-99999999", first]}])
+
+    assert got.insights[0].item_ids == [first]
+    assert "INS-01: 분석 대상이 아닌 항목(COM-99999999)을 뺐습니다." in got.errors
+
+
+def test_over_ten_keeps_verified_first():
+    hin = make_input()
+    near, far = by_tier(hin, 1), by_tier(hin, 3)
+    rows = [row(hin, [near], name=f"[가상] 미확인 {n}", verified=False) for n in range(3)]
+    rows += [row(hin, [far], name=f"[가상] 확인 {n}") for n in range(9)]
+    got = build(hin, rows)
+
+    names = [i.hypothesis for i in got.insights]
+    assert len(names) == 10 and names[0] == "[가상] 미확인 0"  # 남은 것은 차수순
+    assert names[1:] == [f"[가상] 확인 {n}" for n in range(9)]
+    assert got.status == "partial" and got.errors == ["가설이 10개를 넘어 2개를 제외했습니다."]
+
+
+def test_upstream_errors_make_partial():
+    hin = make_input(errors=["가상 검색 사유"])
+    got = build(hin, [row(hin, name=f"[가상] 가설 {n}") for n in range(5)])
+
+    assert got.status == "partial" and got.errors == ["가상 검색 사유"]
+
+
+@pytest.mark.parametrize("case, expected", [
+    ("no_input", "가상 입력 사유"),
+    ("no_input_no_reason", "입력이 없습니다"),
+    ("llm_error", "가상 호출 실패"),
+    ("empty_answer", "반환하지 않았습니다"),
+    ("all_dropped", "분석 대상 항목이 없어"),
+])
+def test_zero_hypotheses_is_error(case, expected):
+    hin = make_input()
+    rows, llm_error = [], ""
+    if case.startswith("no_input"):
+        hin = hin.model_copy(update={"data": "", "chunks": {}, "items": {},
+                                     "errors": [] if case.endswith("reason") else ["가상 입력 사유"]})
+    elif case == "llm_error":
+        llm_error = "가상 호출 실패"
+    elif case == "all_dropped":
+        rows = [row(hin) | {"item_ids": ["COM-99999999"]}]
+
+    got = build(hin, rows, llm_error)
+
+    assert got.status == "error" and got.insights == [] and any(expected in e for e in got.errors)
+    if case in ("no_input", "llm_error"):
+        assert len(got.errors) == 1
+
+
+def test_connects_with_generator_end_to_end():
+    hin = make_input()
+    llm = FakeLLM({PURPOSE: {"insights": [row(hin, name=f"[가상] 가설 {n}") for n in range(5)]}})
+
+    got = build_c5(hin, *draft_hypotheses(llm, hin))
+
+    assert got.status == "ok" and len(llm.calls) == 1
