@@ -75,16 +75,19 @@ def main() -> int:
     c5, meta, path = run(args.c1, args.search, llm, s.runs_dir / "c5")
 
     verified = sum(i.evidence_status == "verified" for i in c5.insights)
+    recovered_only = sum(i.evidence_status == "unverified" and bool(i.evidence) for i in c5.insights)
     quotes = sum(len(row["evidence"]) for row in meta["draft"]["insights"])
-    passed = sum(len(i.evidence) for i in c5.insights)
+    matches = [e.match for i in c5.insights for e in i.evidence]
     before = sum(meta["search_seconds"].values())
     print(f"status    : {c5.status}")
-    print(f"가설      : {len(c5.insights)}개 (verified {verified}, 근거 미확인 {len(c5.insights) - verified})")
-    print(f"인용      : LLM이 쓴 {quotes}개 중 C5에 담긴 {passed}개")
+    print(f"가설      : {len(c5.insights)}개 (원문 인용 있음 {verified}, 복원 인용 있음 {recovered_only}, "
+          f"근거 없음 {len(c5.insights) - verified - recovered_only})")
+    print(f"인용      : LLM이 쓴 {quotes}개 → C5 근거 원문 {matches.count('exact')}개, 복원 {matches.count('recovered')}개")
     print(f"시간(초)  : 가설 생성 {meta['seconds']['hypothesis_llm']} + 검색 단계 {before:.2f} "
           f"(검색 캐시 {meta['search_cache_hits']}건)")
     for i in c5.insights:
-        print(f"  {i.insight_id} {i.tier}차 {i.impact:<8} {i.evidence_status:<10} {i.hypothesis}")
+        label = "원문 인용 있음" if i.evidence_status == "verified" else "복원 인용 있음" if i.evidence else "근거 없음"
+        print(f"  {i.insight_id} {i.tier}차 [{label}] {', '.join(i.item_ids)} {i.hypothesis}")
     for e in c5.errors:
         print(f"  - {e}")
     print(f"저장      : {path}")

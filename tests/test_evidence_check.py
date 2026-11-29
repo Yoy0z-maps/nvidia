@@ -20,8 +20,8 @@ def make_input():
 
 def make_insight(hin, *evidence, item_ids=None):
     first = next(i for i, t in hin.items.items() if hin.chunks["E01"].corp_code in t.corp_codes)
-    return DraftInsight(item_ids=item_ids or [first], hypothesis="[가상] 가설", path=["[가상] 출발", "[가상] 도착"],
-                        impact="mixed", evidence=[{"id": i, "quote": q} for i, q in evidence])
+    return DraftInsight(item_ids=item_ids or [first], evidence=[{"id": i, "quote": q} for i, q in evidence],
+                        background="[가상] 설명", hypothesis="[가상] 가설")
 
 
 def check(hin, insight):
@@ -35,8 +35,66 @@ def test_passing_quote_gets_metadata_from_chunk():
 
     assert rejected == [] and len(passed) == 1
     assert passed[0].model_dump() == {
-        "chunk_id": chunk.chunk_id, "company": chunk.company, "section": "", "quote": QUOTE,
+        "chunk_id": chunk.chunk_id, "company": chunk.company, "section": "", "quote": QUOTE, "match": "exact",
         "source_url": chunk.source_url, "report": "단일판매ㆍ공급계약체결", "date": "2099-01-02"}
+
+
+LONG = "[가상] 당사는 2099년에 설립된 장비 회사로 박막 공정에 쓰는 증착 장비를 공급하고 있습니다."
+ROW = "| 3. 계약상대 | [가상]예시전자 주식회사 |"
+RECOVERY_TEXT = f"[표] [가상] 단일판매 공급계약 체결\n{LONG} 다른 문장은 시험용으로만 씁니다.\n{ROW}"
+
+
+def make_recovery_input():
+    hin = make_input()
+    hin.chunks["E01"] = hin.chunks["E01"].model_copy(update={"text": RECOVERY_TEXT})
+    return hin
+
+
+@pytest.mark.parametrize("quote, originals", [
+    ("[가상] 당사는 박막 공정에 쓰는 증착 장비를 공급하고 있습니다.", [LONG]),  # 가운데를 뺀 문장
+    ("계약상대 [가상]예시전자 주식회사", [ROW]),  # 표 칸 구분선을 뺀 인용
+    ("박막 공정에 쓰는 증착 장비 ... 계약상대 [가상]예시전자", [LONG, ROW]),  # 말줄임표로 이은 인용
+])
+def test_altered_quote_is_replaced_with_original(quote, originals):
+    hin = make_recovery_input()
+    passed, rejected = check(hin, make_insight(hin, ("E01", quote)))
+
+    assert rejected == [] and [(e.match, e.quote) for e in passed] == [("recovered", o) for o in originals]
+    assert all(e.quote in RECOVERY_TEXT for e in passed)
+
+
+@pytest.mark.parametrize("quote", [
+    "[가상] 당사는 1999년에 설립된 장비 회사로 박막 공정에 쓰는 증착 장비를 공급",  # 원문에 없는 숫자
+    "[가상] 단일판매 공급계약을 체결하였음",  # 표 제목은 근거가 아니다
+    "원문과 전혀 관계없는 지어낸 문장입니다",
+])
+def test_quote_that_cannot_be_recovered_is_rejected(quote):
+    hin = make_recovery_input()
+    passed, rejected = check(hin, make_insight(hin, ("E01", quote)))
+
+    assert passed == [] and rejected == ["E01: 인용문이 원문에 없어 제외했습니다."]
+
+
+def test_recovered_piece_is_kept_and_failed_piece_is_reported():
+    hin = make_recovery_input()
+    passed, rejected = check(hin, make_insight(hin, ("E01", "계약상대 [가상]예시전자 ... 지어낸 두 번째 조각입니다")))
+
+    assert [(e.match, e.quote) for e in passed] == [("recovered", ROW)] and len(rejected) == 1
+
+
+def test_recovery_looks_only_inside_the_cited_chunk():
+    hin = make_input()  # E01의 본문에는 ROW가 없다
+    hin.chunks["E02"] = hin.chunks["E02"].model_copy(update={"text": RECOVERY_TEXT})
+
+    assert check(hin, make_insight(hin, ("E01", "계약상대 [가상]예시전자 주식회사")))[0] == []
+
+
+@pytest.mark.parametrize("quotes", [[ROW, "계약상대 [가상]예시전자 주식회사"], ["계약상대 [가상]예시전자 주식회사", ROW]])
+def test_exact_wins_over_recovered_for_the_same_original(quotes):
+    hin = make_recovery_input()
+    passed, _ = check(hin, make_insight(hin, *[("E01", q) for q in quotes]))
+
+    assert [(e.match, e.quote) for e in passed] == [("exact", ROW)]
 
 
 @pytest.mark.parametrize("evidence_id, quote, expected", [

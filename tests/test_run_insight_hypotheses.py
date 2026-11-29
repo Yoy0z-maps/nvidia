@@ -14,8 +14,8 @@ def test_reads_saved_files_and_writes_c5_and_meta(tmp_path):
     item = plan.targets[0]
     chunk = result.chunks[item.corp_codes[0]][0]
     draft = {"insights": [{
-        "item_ids": [item.item_id], "hypothesis": "[가상] 가설", "path": ["[가상] 출발", "[가상] 도착"],
-        "impact": "mixed", "evidence": [{"id": "E01", "quote": chunk.text.split("\n")[0]}]}]}
+        "item_ids": [item.item_id], "evidence": [{"id": "E01", "quote": chunk.text.split("\n")[0]}],
+        "background": "[가상] 설명", "hypothesis": "[가상] 가설"}]}
     c1_path, search_path = tmp_path / "c1.json", tmp_path / "search.json"
     c1_path.write_text(c1.model_dump_json(), encoding="utf-8")
     search_path.write_text(json.dumps({"plan": plan.model_dump(), "result": result.model_dump()}), encoding="utf-8")

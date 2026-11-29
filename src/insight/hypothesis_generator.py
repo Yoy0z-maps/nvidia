@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
-from scripts.run_ripple_classification import Impact  # 영향 방향은 [2]의 정의를 쓴다
 from src.insight.hypothesis_input import HypothesisInput
 from src.llm import LLM, load_prompt
 
@@ -25,10 +24,9 @@ class DraftEvidence(BaseModel):
 
 class DraftInsight(BaseModel):
     item_ids: list[str]
+    evidence: list[DraftEvidence]  # 칸 순서가 LLM이 쓰는 순서다. 근거를 먼저 고른다
+    background: str
     hypothesis: str
-    path: list[str]
-    impact: Impact
-    evidence: list[DraftEvidence]
 
 
 class HypothesisDraft(BaseModel):

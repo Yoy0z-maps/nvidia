@@ -23,8 +23,8 @@ def evidence_for(hin, item_id):
 
 def row(hin, item_ids=None, name="[가상] 가설", verified=True, **changes):
     item_ids = item_ids or [next(iter(hin.items))]
-    base = {"item_ids": item_ids, "hypothesis": name, "path": ["[가상] 출발", "[가상] 도착"], "impact": "mixed",
-            "evidence": [evidence_for(hin, item_ids[0])] if verified else []}
+    base = {"item_ids": item_ids, "evidence": [evidence_for(hin, item_ids[0])] if verified else [],
+            "background": "[가상] 설명", "hypothesis": name}
     return base | changes
 
 
@@ -60,23 +60,59 @@ def test_rejected_quote_keeps_card_as_unverified_and_makes_partial():
     bad = row(hin, name="[가상] 지어낸 인용", evidence=[{"id": "E01", "quote": "원문에는 없는 지어낸 인용문입니다."}])
     got = build(hin, [*[row(hin, name=f"[가상] 가설 {n}") for n in range(5)], bad])
 
-    card = next(i for i in got.insights if i.hypothesis == "[가상] 지어낸 인용")
-    assert card.evidence_status == "unverified" and card.evidence == []
+    card = next(i for i in got.insights if i.evidence_status == "unverified")
+    assert card.evidence == [] and card.background == "" and card.hypothesis == ""  # 근거가 없으면 글을 비운다
     assert got.status == "partial" and got.errors == [f"{card.insight_id}: E01: 인용문이 원문에 없어 제외했습니다."]
+
+
+def test_recovered_only_card_is_unverified_but_keeps_original_quote():
+    hin = make_input()
+    sentence = "[가상] 당사는 2099년에 설립된 장비 회사로 박막 공정에 쓰는 증착 장비를 공급하고 있습니다."
+    hin.chunks["E01"] = hin.chunks["E01"].model_copy(update={"text": sentence})
+    item = next(i for i, t in hin.items.items() if hin.chunks["E01"].corp_code in t.corp_codes)
+    altered = row(hin, [item], name="[가상] 복원 가설",
+                  evidence=[{"id": "E01", "quote": "[가상] 당사는 박막 공정에 쓰는 증착 장비를 공급하고 있습니다."}])
+    none = row(hin, [item], name="[가상] 근거 없는 가설", verified=False)
+    others = [row(hin, [item], name=f"[가상] 가설 {n}") for n in range(4)]
+
+    got = build(hin, [none, altered, *others])
+
+    card = next(i for i in got.insights if i.hypothesis == "[가상] 복원 가설")
+    assert card.evidence_status == "unverified"
+    assert [(e.match, e.quote) for e in card.evidence] == [("recovered", sentence)]
+    assert got.status == "ok" and got.errors == []  # 복원은 오류가 아니다
+    assert [i.hypothesis for i in got.insights][-2:] == ["[가상] 복원 가설", ""]
 
 
 def test_card_without_evidence_is_normal_unverified():
     hin = make_input()
-    got = build(hin, [row(hin, name=f"[가상] 가설 {n}", verified=n > 0) for n in range(5)])
+    got = build(hin, [row(hin, name=f"[가상] 가설 {n}", verified=n > 0) for n in range(6)])
 
     assert got.status == "ok" and [i.evidence_status for i in got.insights].count("unverified") == 1
+
+
+@pytest.mark.parametrize("count", [4, 6])
+def test_cards_without_evidence_do_not_fill_the_minimum(count):
+    hin = make_input()
+    got = build(hin, [row(hin, name=f"[가상] 가설 {n}", verified=False) for n in range(count)])
+
+    assert got.status == "partial" and len(got.insights) == count
+    assert got.errors == ["가설이 5개보다 적습니다."]
+
+
+def test_blank_answer_is_a_normal_no_evidence_card():
+    hin = make_input()
+    blank = row(hin, verified=False) | {"background": "", "hypothesis": ""}
+    got = build(hin, [blank, *[row(hin, name=f"[가상] 가설 {n}") for n in range(5)]])
+
+    assert got.status == "ok" and sum(not i.evidence for i in got.insights) == 1
 
 
 @pytest.mark.parametrize("changes, expected", [
     ({"item_ids": ["COM-99999999"]}, "분석 대상 항목이 없어"),
     ({"item_ids": []}, "분석 대상 항목이 없어"),
     ({"hypothesis": "  "}, "가설 문장이 비어"),
-    ({"path": ["[가상] 출발", " "]}, "2단계보다 짧아"),
+    ({"background": " "}, "설명이 비어"),
 ])
 def test_unusable_draft_is_dropped_with_reason(changes, expected):
     hin = make_input()
@@ -99,12 +135,12 @@ def test_unknown_item_is_removed_but_card_stays():
 def test_over_ten_keeps_verified_first():
     hin = make_input()
     near, far = by_tier(hin, 1), by_tier(hin, 3)
-    rows = [row(hin, [near], name=f"[가상] 미확인 {n}", verified=False) for n in range(3)]
+    rows = [row(hin, [near], name=f"[가상] 미확인 {n}", verified=False) for n in range(3)]  # 글은 비워진다
     rows += [row(hin, [far], name=f"[가상] 확인 {n}") for n in range(9)]
     got = build(hin, rows)
 
     names = [i.hypothesis for i in got.insights]
-    assert len(names) == 10 and names[0] == "[가상] 미확인 0"  # 남은 것은 차수순
+    assert len(names) == 10 and names[0] == "" and got.insights[0].tier == 1  # 남은 것은 차수순
     assert names[1:] == [f"[가상] 확인 {n}" for n in range(9)]
     assert got.status == "partial" and got.errors == ["가설이 10개를 넘어 2개를 제외했습니다."]
 

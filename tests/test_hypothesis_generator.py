@@ -4,8 +4,8 @@ from src.insight.hypothesis_input import build_hypothesis_input
 from tests.fake_llm import FakeLLM
 from tests.test_hypothesis_input import corp_codes_of, load_c1, make_plan, make_result
 
-DRAFT = {"insights": [{"item_ids": ["COM-00000000"], "hypothesis": "[가상] 가설", "path": ["[가상] 출발", "[가상] 도착"],
-                       "impact": "mixed", "evidence": [{"id": "E01", "quote": "[가상] 인용"}]}]}
+DRAFT = {"insights": [{"item_ids": ["COM-00000000"], "evidence": [{"id": "E01", "quote": "[가상] 인용"}],
+                       "background": "[가상] 설명", "hypothesis": "[가상] 가설"}]}
 
 
 def make_input():
