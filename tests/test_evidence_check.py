@@ -20,7 +20,8 @@ def make_input():
 
 def make_insight(hin, *evidence, item_ids=None):
     first = next(i for i, t in hin.items.items() if hin.chunks["E01"].corp_code in t.corp_codes)
-    return DraftInsight(item_ids=item_ids or [first], evidence=[{"id": i, "quote": q} for i, q in evidence],
+    return DraftInsight(corp_code=hin.chunks["E01"].corp_code, item_ids=item_ids or [first],
+                        evidence=[{"id": i, "quote": q} for i, q in evidence],
                         background="[가상] 설명", hypothesis="[가상] 가설")
 
 
@@ -128,6 +129,18 @@ def test_chunk_of_company_outside_the_insight_items_is_rejected():
     other = next(i for i, t in hin.items.items() if own not in t.corp_codes)
 
     passed, rejected = check(hin, make_insight(hin, ("E01", QUOTE), item_ids=[other]))
+
+    assert passed == [] and "회사가 아닌" in rejected[0]
+
+
+def test_other_representative_company_of_the_same_item_is_rejected():
+    hin = make_input()
+    own = hin.chunks["E01"].corp_code
+    other_id, other = next((i, c) for i, c in hin.chunks.items() if c.corp_code != own)
+    item_id = next(i for i, t in hin.items.items() if own in t.corp_codes)
+    hin.items[item_id] = hin.items[item_id].model_copy(update={"corp_codes": [own, other.corp_code]})
+
+    passed, rejected = check(hin, make_insight(hin, (other_id, other.text.split("\n")[0]), item_ids=[item_id]))
 
     assert passed == [] and "회사가 아닌" in rejected[0]
 

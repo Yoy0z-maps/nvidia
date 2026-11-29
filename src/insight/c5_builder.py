@@ -1,6 +1,6 @@
 """[4] C5 조립과 상태 처리 (PRD [4] 4·5단계의 마지막). LLM은 부르지 않는다.
 
-    HypothesisInput + HypothesisDraft + LLM 호출 오류
+    HypothesisInput + HypothesisDraft + 회사별 LLM 호출 오류
       → build_c5()
       → C5
 
@@ -10,6 +10,8 @@
 errors에는 앞 단계 사유, 제외한 가설·항목, 탈락한 인용을 모두 담는다. 하나라도 있으면 ok가 아니다.
 """
 from __future__ import annotations
+
+from collections.abc import Sequence
 
 from pydantic import ValidationError
 
@@ -49,8 +51,8 @@ def _one(draft: DraftInsight, hin: HypothesisInput) -> tuple[C5Insight | None, l
     return insight, notes + rejected
 
 
-def build_c5(hin: HypothesisInput, draft: HypothesisDraft, llm_error: str = "") -> C5:
-    errors = [*hin.errors, llm_error]
+def build_c5(hin: HypothesisInput, draft: HypothesisDraft, llm_errors: Sequence[str] = ()) -> C5:
+    errors = [*hin.errors, *llm_errors]
     kept: list[tuple[C5Insight, list[str]]] = []
     for number, row in enumerate(draft.insights, 1):
         insight, notes = _one(row, hin)
@@ -72,7 +74,7 @@ def build_c5(hin: HypothesisInput, draft: HypothesisDraft, llm_error: str = "") 
         insights.append(insight.model_copy(update={"insight_id": insight_id}))
         errors += [f"{insight_id}: {note}" for note in notes]
 
-    if hin.data and not llm_error and not draft.insights:
+    if hin.calls and not llm_errors and not draft.insights:
         errors.append("LLM이 가설을 반환하지 않았습니다.")
     written = sum(bool(i.hypothesis) for i in insights)  # 근거 없음 카드는 가설 수에 넣지 않는다
     if insights and written < MIN_INSIGHTS:

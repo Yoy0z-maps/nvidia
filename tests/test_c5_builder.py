@@ -1,17 +1,13 @@
 """[4] C5 조립 테스트. 입력·가설·인용문은 모두 가상이다."""
+import json
+
 import pytest
 
 from src.insight.c5 import C5
 from src.insight.c5_builder import build_c5
 from src.insight.hypothesis_generator import PURPOSE, HypothesisDraft, draft_hypotheses
-from src.insight.hypothesis_input import build_hypothesis_input
 from tests.fake_llm import FakeLLM
-from tests.test_hypothesis_input import corp_codes_of, load_c1, make_plan, make_result
-
-
-def make_input(errors=()):
-    plan = make_plan()
-    return build_hypothesis_input(load_c1(), plan, make_result(corp_codes_of(plan), errors=errors))
+from tests.test_hypothesis_input import make_input
 
 
 def evidence_for(hin, item_id):
@@ -23,13 +19,15 @@ def evidence_for(hin, item_id):
 
 def row(hin, item_ids=None, name="[가상] 가설", verified=True, **changes):
     item_ids = item_ids or [next(iter(hin.items))]
-    base = {"item_ids": item_ids, "evidence": [evidence_for(hin, item_ids[0])] if verified else [],
+    target = hin.items.get(item_ids[0]) if item_ids else None
+    base = {"corp_code": target.corp_codes[0] if target else "", "item_ids": item_ids,
+            "evidence": [evidence_for(hin, item_ids[0])] if verified else [],
             "background": "[가상] 설명", "hypothesis": name}
     return base | changes
 
 
-def build(hin, rows, llm_error=""):
-    got = build_c5(hin, HypothesisDraft.model_validate({"insights": rows}), llm_error)
+def build(hin, rows, llm_errors=()):
+    got = build_c5(hin, HypothesisDraft.model_validate({"insights": rows}), llm_errors)
     assert C5.model_validate(got.model_dump()) == got  # 파일로 저장했다가 다시 읽어도 규칙을 지킨다
     return got
 
@@ -161,26 +159,49 @@ def test_upstream_errors_make_partial():
 ])
 def test_zero_hypotheses_is_error(case, expected):
     hin = make_input()
-    rows, llm_error = [], ""
+    rows, llm_errors = [], []
     if case.startswith("no_input"):
-        hin = hin.model_copy(update={"data": "", "chunks": {}, "items": {},
+        hin = hin.model_copy(update={"calls": [], "chunks": {}, "items": {},
                                      "errors": [] if case.endswith("reason") else ["가상 입력 사유"]})
     elif case == "llm_error":
-        llm_error = "가상 호출 실패"
+        llm_errors = ["가상 호출 실패"]
     elif case == "all_dropped":
         rows = [row(hin) | {"item_ids": ["COM-99999999"]}]
 
-    got = build(hin, rows, llm_error)
+    got = build(hin, rows, llm_errors)
 
     assert got.status == "error" and got.insights == [] and any(expected in e for e in got.errors)
     if case in ("no_input", "llm_error"):
         assert len(got.errors) == 1
 
 
+def answer(data):
+    """호출에 들어온 첫 청크의 첫 줄을 그대로 인용하는 가상 LLM 응답."""
+    first = json.loads(data)["evidence"][0]
+    return {"evidence": [{"id": first["id"], "quote": first["text"].split("\n")[0]}],
+            "background": "[가상] 설명", "hypothesis": f"[가상] {first['id']} 가설"}
+
+
 def test_connects_with_generator_end_to_end():
     hin = make_input()
-    llm = FakeLLM({PURPOSE: {"insights": [row(hin, name=f"[가상] 가설 {n}") for n in range(5)]}})
+    llm = FakeLLM({PURPOSE: answer})
 
     got = build_c5(hin, *draft_hypotheses(llm, hin))
 
-    assert got.status == "ok" and len(llm.calls) == 1
+    assert got.status == "ok" and len(llm.calls) == len(hin.calls) == len(got.insights) == 10
+    assert all(i.evidence_status == "verified" for i in got.insights)
+
+
+def test_failed_company_makes_partial_with_the_other_cards():
+    hin = make_input()
+    failed = hin.calls[0]
+
+    def one_fails(data):
+        if data == failed.data:
+            raise TimeoutError("가상 실패")
+        return answer(data)
+
+    got = build_c5(hin, *draft_hypotheses(FakeLLM({PURPOSE: one_fails}), hin))
+
+    assert got.status == "partial" and len(got.insights) == 9
+    assert got.errors == [f"{failed.company}: 가설 생성 LLM 호출 실패 (TimeoutError)."]

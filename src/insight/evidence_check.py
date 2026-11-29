@@ -51,7 +51,9 @@ def _matches(quote: str, text: str) -> list[tuple[str, str | None]]:
 
 def check_evidence(insight: DraftInsight, chunks: Mapping[str, C4Chunk],
                    items: Mapping[str, SearchTarget]) -> tuple[list[C5Evidence], list[str]]:
-    corp_codes = {code for item_id in insight.item_ids if item_id in items for code in items[item_id].corp_codes}
+    # 카드는 회사 하나의 것이다. 항목에 대표 회사가 여럿이어도 그 호출에 넣은 회사의 청크만 받는다
+    corp_codes = {code for item_id in insight.item_ids if item_id in items for code in items[item_id].corp_codes
+                  if code == insight.corp_code}
     passed: dict[tuple[str, str], C5Evidence] = {}  # (청크, 정규화한 인용문) -> 같은 근거는 한 번만
     rejected: list[str] = []
     for row in insight.evidence:

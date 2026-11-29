@@ -4,7 +4,8 @@ uv run python -m scripts.run_insight_hypotheses --c1 "<C1 파일>" --search "<�
 
 결과: data/runs/c5/c5_{분야}_{request_id}.json       (C5)
       data/runs/c5/c5_meta_{분야}_{request_id}.json  (LLM 초안, 시간, 토큰. 품질 확인용)
-LLM을 1회 부른다. 검색 계획과 청크는 같은 검색 결과 파일에서 읽는다.
+회사마다 LLM을 1회 부른다 (최대 10회, 동시 호출). 검색 계획과 청크는 같은 검색 결과 파일에서 읽는다.
+같은 request_id의 결과 파일이 있으면 덮어쓴다.
 """
 from __future__ import annotations
 
@@ -19,13 +20,15 @@ sys.path.insert(0, str(ROOT))
 
 from config.settings import Settings, setup_logging  # noqa: E402
 from src.contracts import C1Bundle  # noqa: E402
-from src.insight.c5 import C5  # noqa: E402
+from src.insight.c5 import C5, MAX_INSIGHTS  # noqa: E402
 from src.insight.c5_builder import build_c5  # noqa: E402
 from src.insight.hypothesis_generator import draft_hypotheses  # noqa: E402
 from src.insight.hypothesis_input import build_hypothesis_input  # noqa: E402
 from src.insight.query_planner import SearchPlan  # noqa: E402
 from src.insight.search_adapter import AdapterResult  # noqa: E402
 from src.llm import LLM, OpenAILLM  # noqa: E402
+
+CALL_TIMEOUT = 20  # 초. PRD의 30초 안에 끝내기 위한 호출 하나의 제한 (PRD에 없는 값)
 
 
 def run(c1_path: Path, search_path: Path, llm: LLM, out_dir: Path) -> tuple[C5, dict, Path]:
@@ -35,9 +38,9 @@ def run(c1_path: Path, search_path: Path, llm: LLM, out_dir: Path) -> tuple[C5, 
                                  AdapterResult.model_validate(search["result"]))
 
     start = time.perf_counter()
-    draft, llm_error = draft_hypotheses(llm, hin)
+    draft, llm_errors = draft_hypotheses(llm, hin)
     llm_seconds = time.perf_counter() - start
-    c5 = build_c5(hin, draft, llm_error)
+    c5 = build_c5(hin, draft, llm_errors)
 
     meta = {
         "request_id": c1.request_id,
@@ -47,7 +50,7 @@ def run(c1_path: Path, search_path: Path, llm: LLM, out_dir: Path) -> tuple[C5, 
         "search_seconds": search.get("seconds", {}),  # 검색 결과 파일에 남아 있는 값
         "search_cache_hits": search.get("search_cache_hits"),
         "llm_usage": llm.usage.to_dict(),
-        "input": {"items": len(hin.items), "chunks": len(hin.chunks)},
+        "input": {"items": len(hin.items), "chunks": len(hin.chunks), "calls": len(hin.calls)},
         "draft": draft.model_dump(),
     }
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -70,8 +73,10 @@ def main() -> int:
         return 2
     setup_logging(s)
 
-    # 30초 제한이 있어 실패해도 래퍼의 재시도는 하지 않는다
-    llm = OpenAILLM(s.openai_api_key, s.llm_model, max_calls=1, max_retries=1)
+    # 30초 제한이 있어 재시도하지 않는다 (openai 자체 재시도와 래퍼 재시도 모두)
+    from openai import OpenAI
+    client = OpenAI(api_key=s.openai_api_key, timeout=CALL_TIMEOUT, max_retries=0)
+    llm = OpenAILLM(s.openai_api_key, s.llm_model, max_calls=MAX_INSIGHTS, max_retries=1, client=client)
     c5, meta, path = run(args.c1, args.search, llm, s.runs_dir / "c5")
 
     verified = sum(i.evidence_status == "verified" for i in c5.insights)
