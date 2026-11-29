@@ -1,0 +1,95 @@
+"""[4] C1 + 검색 결과 → 가설 생성 → 인용 검증 → C5. 실제 데이터로 돌려 보고 결과와 시간을 남긴다.
+
+uv run python -m scripts.run_insight_hypotheses --c1 "<C1 파일>" --search "<검색 결과 파일>"
+
+결과: data/runs/c5/c5_{분야}_{request_id}.json       (C5)
+      data/runs/c5/c5_meta_{분야}_{request_id}.json  (LLM 초안, 시간, 토큰. 품질 확인용)
+LLM을 1회 부른다. 검색 계획과 청크는 같은 검색 결과 파일에서 읽는다.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from config.settings import Settings, setup_logging  # noqa: E402
+from src.contracts import C1Bundle  # noqa: E402
+from src.insight.c5 import C5  # noqa: E402
+from src.insight.c5_builder import build_c5  # noqa: E402
+from src.insight.hypothesis_generator import draft_hypotheses  # noqa: E402
+from src.insight.hypothesis_input import build_hypothesis_input  # noqa: E402
+from src.insight.query_planner import SearchPlan  # noqa: E402
+from src.insight.search_adapter import AdapterResult  # noqa: E402
+from src.llm import LLM, OpenAILLM  # noqa: E402
+
+
+def run(c1_path: Path, search_path: Path, llm: LLM, out_dir: Path) -> tuple[C5, dict, Path]:
+    c1 = C1Bundle.model_validate_json(c1_path.read_text(encoding="utf-8-sig"))
+    search = json.loads(search_path.read_text(encoding="utf-8-sig"))
+    hin = build_hypothesis_input(c1, SearchPlan.model_validate(search["plan"]),
+                                 AdapterResult.model_validate(search["result"]))
+
+    start = time.perf_counter()
+    draft, llm_error = draft_hypotheses(llm, hin)
+    llm_seconds = time.perf_counter() - start
+    c5 = build_c5(hin, draft, llm_error)
+
+    meta = {
+        "request_id": c1.request_id,
+        "field": c1.field,
+        "status": c5.status,
+        "seconds": {"hypothesis_llm": round(llm_seconds, 2)},
+        "search_seconds": search.get("seconds", {}),  # 검색 결과 파일에 남아 있는 값
+        "search_cache_hits": search.get("search_cache_hits"),
+        "llm_usage": llm.usage.to_dict(),
+        "input": {"items": len(hin.items), "chunks": len(hin.chunks)},
+        "draft": draft.model_dump(),
+    }
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"c5_{c1.field}_{c1.request_id}.json"
+    path.write_text(json.dumps(c5.model_dump(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (out_dir / f"c5_meta_{c1.field}_{c1.request_id}.json").write_text(
+        json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return c5, meta, path
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="C1 + 검색 결과 → C5 가설 인사이트")
+    ap.add_argument("--c1", required=True, type=Path)
+    ap.add_argument("--search", required=True, type=Path)
+    args = ap.parse_args()
+
+    s = Settings.from_env()
+    if not s.openai_api_key:
+        print(".env에 OPENAI_API_KEY가 없습니다.", file=sys.stderr)
+        return 2
+    setup_logging(s)
+
+    # 30초 제한이 있어 실패해도 래퍼의 재시도는 하지 않는다
+    llm = OpenAILLM(s.openai_api_key, s.llm_model, max_calls=1, max_retries=1)
+    c5, meta, path = run(args.c1, args.search, llm, s.runs_dir / "c5")
+
+    verified = sum(i.evidence_status == "verified" for i in c5.insights)
+    quotes = sum(len(row["evidence"]) for row in meta["draft"]["insights"])
+    passed = sum(len(i.evidence) for i in c5.insights)
+    before = sum(meta["search_seconds"].values())
+    print(f"status    : {c5.status}")
+    print(f"가설      : {len(c5.insights)}개 (verified {verified}, 근거 미확인 {len(c5.insights) - verified})")
+    print(f"인용      : LLM이 쓴 {quotes}개 중 C5에 담긴 {passed}개")
+    print(f"시간(초)  : 가설 생성 {meta['seconds']['hypothesis_llm']} + 검색 단계 {before:.2f} "
+          f"(검색 캐시 {meta['search_cache_hits']}건)")
+    for i in c5.insights:
+        print(f"  {i.insight_id} {i.tier}차 {i.impact:<8} {i.evidence_status:<10} {i.hypothesis}")
+    for e in c5.errors:
+        print(f"  - {e}")
+    print(f"저장      : {path}")
+    return 0 if c5.status != "error" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
