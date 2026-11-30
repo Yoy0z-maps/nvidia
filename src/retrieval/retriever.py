@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 import re
 from collections import defaultdict
+from collections.abc import Iterable
 
 import numpy as np
 
@@ -65,9 +66,27 @@ class Retriever:
                 latest[g] = key
         return [r for r in rows if (r["published_at"], r["rcept_no"]) == latest[r["version_group"] or r["document_id"]]]
 
+    def _query_key(self, query: str) -> str:
+        emb = self.emb_store.embedder
+        return cache_key_for(emb.model, emb.dimensions, "QUERY::" + query)
+
+    def prime_queries(self, queries: Iterable[str]) -> int:
+        """캐시에 없는 검색어를 묶어서 임베딩해 둔다. 이어지는 search()는 검색어마다 API를 부르지 않는다.
+
+        반환: 새로 임베딩한 검색어 수. 실패하면 예외가 그대로 나가며, search()는 하나씩 임베딩할 수 있다.
+        """
+        missing = [q for q in dict.fromkeys(queries)
+                   if self.storage.cache_get("query_embedding", self._query_key(q)) is None]
+        size = self.emb_store.batch_size
+        for i in range(0, len(missing), size):
+            batch = missing[i:i + size]
+            for query, vec in zip(batch, self.emb_store.embedder.embed(batch)):
+                self.storage.cache_set("query_embedding", self._query_key(query), vec.tolist())
+        return len(missing)
+
     def _query_vector(self, query: str) -> np.ndarray:
         emb = self.emb_store.embedder
-        key = cache_key_for(emb.model, emb.dimensions, "QUERY::" + query)
+        key = self._query_key(query)
         cached = self.storage.cache_get("query_embedding", key)
         if cached is not None:
             return np.array(cached, dtype="float32")

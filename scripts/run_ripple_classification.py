@@ -23,6 +23,8 @@ ItemType = Literal["company", "field", "category"]
 INSTRUCTIONS = """
 C2 사전 풀의 모든 항목에 대해 C1의 분야, 핵심어, 확정 프롬프트에 담긴 이슈를 바탕으로
 차수, 영향 방향, 이유를 배정한다. C2의 criteria를 차수 기준으로 사용한다.
+disclosure_excerpts는 기준 기업 사업보고서(DART)에서 분야와 관련된 원문 줄이다. 기준 기업의 사업 구조
+(제품, 원재료, 고객, 설비)를 판단하는 근거로 함께 사용한다.
 항목 ID는 풀에 있는 값을 각각 정확히 한 번 쓴다. 1차 5개, 2차 15개,
 3차는 전체 항목 수에서 20을 뺀 개수로 배정한다.
 impact는 해당 항목에 미치는 방향이다. C1 이슈에 직접 근거한 판단을 우선한다.
@@ -143,6 +145,17 @@ def check_decisions(
         raise ValueError("이유가 비어 있거나 confidence가 0~1 범위를 벗어났습니다.")
 
 
+MAX_EXCERPTS = 30
+
+
+def disclosure_excerpts(c1: C1Bundle, limit: int = MAX_EXCERPTS) -> list[str]:
+    """C1 사업보고서에서 분야 관련 원문 줄 (섹션 ID 표시). 사업보고서가 없으면 빈 목록."""
+    doc = c1.company_doc
+    if doc.status != "ok":
+        return []
+    return [f"[{h.section_id}] {h.text}" for h in doc.field_highlights[:limit]]
+
+
 def classify(c1: C1Bundle, pool: Pool, llm: LLM) -> C3:
     counts = check_pool(pool)
     if c1.company != pool.anchor.name or (
@@ -164,6 +177,7 @@ def classify(c1: C1Bundle, pool: Pool, llm: LLM) -> C3:
         "field": c1.field,
         "keywords": c1.keywords,
         "prompt_final": c1.prompt_final,
+        "disclosure_excerpts": disclosure_excerpts(c1),
         "pool": pool.model_dump(exclude_none=True),
     }
     errors = []

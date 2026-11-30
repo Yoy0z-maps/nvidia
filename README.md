@@ -37,6 +37,28 @@ uv run pytest -m live      # 실제 MCP 서버 연결 테스트
 
 > 임베딩 저장 방식과 분석 시 RAG·LLM 호출 흐름은 [docs/PIPELINE.md](docs/PIPELINE.md)에 자세히 정리되어 있다.
 
+## 사용 흐름 ([1] → [2] → [3] → [4])
+
+화면: `uv run streamlit run app.py` → **Pipeline** 탭 ([1]~[3]) / 명령줄: `uv run python -m scripts.run_flow --company SK하이닉스 --field HBM` ([1]~[4], `--until`로 중간에 멈춤)
+
+1. **뉴스 → 프롬프트** (`src/news_agent/`): 기업(회사명 또는 종목코드)과 분야를 입력하면 네이버 뉴스 최근 7일에서
+   서로 다른 사건 10건을 골라 요약하고, 최신 사업보고서 I·II와 함께 분석 프롬프트(C1)를 만든다. 화면에서 프롬프트를 고쳐 확정한다.
+   - 이때 **기준 기업 공시 수집·임베딩을 뒤에서 동시에** 진행한다. 이미 임베딩된 기업이면 건너뛴다.
+2. **1·2·3차 분류** (`src/ripple/pool_builder.py`, `scripts/run_ripple_classification.py`):
+   - 기준 기업의 사전 풀(C2, 35~40개: 1차 5 · 2차 15 · 3차 15~20)을 쓴다. SK하이닉스는 `data/ripple_pool.json`,
+     그 밖의 기업은 처음 한 번 LLM이 확정 프롬프트 + 사업보고서 발췌로 차수 기준과 후보를 만들어 `data/pools/pool_{corp_code}.json`에 저장한다.
+     기업 후보는 DART 기업 사전으로 상장사인지 확인하고, 확인되지 않은 이름은 버린다.
+   - 확정 프롬프트 + 사업보고서 분야 발췌로 풀의 각 항목에 차수·영향·이유를 배정한다 (C3).
+3. **데이터 구축** (`src/ripple/flow.py`, `src/ingestion/mcp_dart.py`): C3의 기업 항목(분야·카테고리의 대표 기업 포함)을 차수 순으로
+   수집·임베딩한다. **이미 임베딩된 기업은 건너뛰고**, 임베딩은 마지막에 한 번만 돈다.
+   - 공시 목록은 Korea Stock MCP(`get_disclosure_list`)로 조회한다. 원문은 OpenDART 원본 XML을 받는다
+     (MCP `get_disclosure`는 원문을 JSON으로 바꾸면서 문단·표 순서가 섞이고 큰 섹션을 잘라, 섹션별 청킹·원문 인용에 쓸 수 없다).
+   - MCP를 띄울 수 없거나 호출이 실패하면 그 호출만 OpenDART로 직접 조회하고 결과에 기록한다.
+4. **인사이트 RAG** (`src/insight/`, [docs/INSIGHT_RAG.md](docs/INSIGHT_RAG.md)): C1 + C3 + 풀로 검색어를 만들어 대상 회사 공시를 검색하고,
+   회사마다 LLM을 1회(동시) 불러 근거 → 설명 → 가설 한 줄을 쓴 뒤 인용을 원문과 대조해 C5로 묶는다. 화면에는 아직 연결하지 않았다.
+
+결과 파일: `data/runs/flow/{request_id}/` (`c1_draft.json`, `c1.json`, `c3.json`, `build.json`, `search.json`, `c5.json`, `c5_meta.json`)
+
 ## 구조
 
 ```text

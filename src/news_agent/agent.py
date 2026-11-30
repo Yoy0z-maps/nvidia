@@ -3,7 +3,7 @@
 흐름
   1. 최근 7일 뉴스 수집·사건 단위 선택 (news.collect_news, LLM 1회)
   2. 기사별 요약·이슈 요약·핵심어 (summarizer.summarize_news, LLM 1회)
-  3. SK하이닉스 최신 사업보고서 I·II 원문 (company_doc, 분야·핵심어로 발췌 표시)
+  3. 입력 기업(기본 SK하이닉스) 최신 사업보고서 I·II 원문 (company_doc, 분야·핵심어로 발췌 표시)
   4. 분석 프롬프트 = 최근 이슈 요약 + 분석 지시 (prompt_builder)
 
 어느 단계가 실패해도 예외를 밖으로 던지지 않는다. 남은 결과로 C1을 만들고 status를 partial/error로,
@@ -19,7 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from src.contracts import C0Input, C1Bundle, CompanyDoc
-from src.news_agent.news import NewsArticle, collect_news
+from src.news_agent.news import NewsArticle, collect_news, company_terms
 from src.news_agent.prompt_builder import build_analysis_prompt
 from src.news_agent.summarizer import NewsDigest, summarize_news
 
@@ -48,7 +48,7 @@ class NewsAgent:
         articles: list[NewsArticle] = []
         try:
             articles = collect_news(self.naver, company, field_name, llm=self.llm, now=now,
-                                    fetch_body=self.fetch_body)
+                                    fetch_body=self.fetch_body, company_terms=company_terms(company))
             if not articles:
                 errors.append(f"news: 최근 7일 안에 '{company} {field_name}' 기사가 없습니다.")
         except Exception as exc:
@@ -70,10 +70,15 @@ class NewsAgent:
         # 3. 사업보고서 I·II (fetch는 실패해도 예외 대신 status로 알려 준다)
         say("DART에서 사업보고서 I·II를 가져오는 중")
         try:
-            company_doc = self.fetcher.fetch(field_name, keywords, today=now.date())
+            company_doc = self.fetcher.fetch(field_name, keywords, today=now.date(), stock_code=c0.stock_code)
         except Exception as exc:
             log.exception("사업보고서 수집 실패")
             company_doc = CompanyDoc(status="not_found", corp_name=company, error=f"{type(exc).__name__}: {exc}")
+        if company_doc.status == "ok" and company_doc.corp_name != company:
+            # 기업 사전의 정식 이름과 입력 이름이 다르면 C1 계약을 지킬 수 없다
+            errors.append(f"company_doc: 입력 기업 '{company}'과 사업보고서 기업 '{company_doc.corp_name}'이 다릅니다.")
+            company_doc = CompanyDoc(status="not_found", corp_name=company, stock_code=company_doc.stock_code,
+                                     error="기업 이름 불일치")
         if company_doc.status != "ok":
             errors.append(f"company_doc: {company_doc.status} ({company_doc.error})")
         elif company_doc.missing_section_ids:

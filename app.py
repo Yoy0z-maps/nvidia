@@ -107,10 +107,15 @@ with st.sidebar:
     st.caption(f"LLM: {settings.llm_model}")
 
 # Financial Analysis, Evaluation 탭은 비활성화 (아래 주석 처리된 코드 참고)
-tabs = st.tabs(["Research", "Knowledge Graph", "Data Explorer"])
+tabs = st.tabs(["Pipeline", "Research", "Knowledge Graph", "Data Explorer"])
+
+# ---------------------------------------------------------------- Pipeline ([1] 뉴스·프롬프트 → [2] 분류 → [3] 데이터 구축)
+with tabs[0]:
+    from src.ui.flow_view import render as render_flow_page
+    render_flow_page(settings, get_app)
 
 # ---------------------------------------------------------------- Research
-with tabs[0]:
+with tabs[1]:
     q = st.text_area("뉴스 본문 또는 자연어 이벤트", "HBM 수요가 증가할 경우 국내 관련 기업과 산업의 파급효과를 분석해줘", height=120)
     col1, col2 = st.columns([1, 1])
     as_of = col1.text_input("기준일 (선택, YYYY-MM-DD)", "")
@@ -178,7 +183,7 @@ with tabs[0]:
                       chunk_lookup=lambda cid: evidence_source(storage(), cid) if cid else None)
 
 # ---------------------------------------------------------------- Graph
-with tabs[1]:
+with tabs[2]:
     res = st.session_state.get("result")
     src = st.radio("그래프", ["현재 분석 결과", "지식 기반(탐색 결과)"], horizontal=True,
                    captions=[f"질문 1건의 분석 그래프 · {(res or {}).get('input_text', '선택된 실행 없음')[:40]}",
@@ -268,7 +273,7 @@ with tabs[1]:
 #         st.info("data/evaluation/events.json 이 없습니다.")
 #
 # ---------------------------------------------------------------- Data Explorer
-with tabs[2]:
+with tabs[3]:
     s = storage()
     st.subheader("수집 기업")
     st.dataframe(pd.DataFrame(s.list_companies()), width="stretch")
@@ -292,6 +297,6 @@ with tabs[2]:
         if chunks:
             cid = st.selectbox("Chunk", [c["chunk_id"] for c in chunks])
             c = next(x for x in chunks if x["chunk_id"] == cid)
-            st.text_area(c["section_path"], c["raw_text"], height=220)
+            st.text_area(c["section_path"] or "(섹션 이름 없음)", c["raw_text"], height=220)
     st.subheader("수집·전처리 실패 로그")
     st.dataframe(pd.DataFrame(s.list_logs(level="ERROR") + s.list_logs(level="WARNING")), width="stretch")

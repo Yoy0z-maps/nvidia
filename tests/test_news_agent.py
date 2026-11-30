@@ -41,7 +41,7 @@ class FakeFetcher:
         self.ok = ok
         self.calls = []
 
-    def fetch(self, field, keywords=(), today=None):
+    def fetch(self, field, keywords=(), today=None, stock_code="000660"):
         self.calls.append((field, list(keywords), today))
         if not self.ok:
             return CompanyDoc(status="not_found", corp_name="SK하이닉스", stock_code="000660", error="가상 실패")

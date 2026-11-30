@@ -1,4 +1,4 @@
-"""입력 기업(SK하이닉스) 최신 사업보고서에서 I. 회사의 개요, II. 사업의 내용을 추출해 C1.company_doc을 만든다.
+"""입력 기업(기본 SK하이닉스) 최신 사업보고서에서 I. 회사의 개요, II. 사업의 내용을 추출해 C1.company_doc을 만든다.
 
 흐름: 종목코드 → corp_code → 최신 사업보고서 rcept_no → 원문 XML → 하위 목차 12개 → CompanyDoc.
 원문은 요약하지 않는다. [4]가 RAG 근거로 그대로 인용하기 때문이다.
@@ -156,13 +156,13 @@ class CompanyDocFetcher:
             raise CompanyDocError("not_found", f"최근 {LOOKBACK_DAYS}일 안에 사업보고서가 없습니다.")
         return item
 
-    def load_sections(self, item: DisclosureItem) -> list[DocSection]:
+    def load_sections(self, item: DisclosureItem, stock_code: str = ANCHOR_STOCK_CODE) -> list[DocSection]:
         cache = self.cache_dir / f"{item.rcept_no}.json"
         if cache.exists():
             data = json.loads(cache.read_text(encoding="utf-8"))
             return [DocSection(**d) for d in data["sections"]]
 
-        raw_dir = self.s.raw_dir / ANCHOR_STOCK_CODE / item.rcept_no
+        raw_dir = self.s.raw_dir / (stock_code or item.corp_code) / item.rcept_no
         main = raw_dir / f"{item.rcept_no}.xml"
         if not main.exists():
             try:
@@ -185,17 +185,24 @@ class CompanyDocFetcher:
         return sections
 
     # ---- 전체 ----
-    def fetch(self, field: str, keywords: Iterable[str] = (), today: dt.date | None = None) -> CompanyDoc:
-        """실패해도 예외를 던지지 않고 status가 not_found / parse_error인 CompanyDoc을 돌려준다."""
+    def fetch(self, field: str, keywords: Iterable[str] = (), today: dt.date | None = None,
+              stock_code: str = ANCHOR_STOCK_CODE) -> CompanyDoc:
+        """stock_code 기업의 최신 사업보고서 I·II (기본 SK하이닉스).
+
+        실패해도 예외를 던지지 않고 status가 not_found / parse_error인 CompanyDoc을 돌려준다.
+        corp_name은 기업 사전의 정식 이름이다 (C1.company와 같아야 한다).
+        """
         today = today or dt.date.today()
-        corp = self.registry.get_by_stock_code(ANCHOR_STOCK_CODE)
+        stock_code = stock_code or ANCHOR_STOCK_CODE
+        corp = self.registry.get_by_stock_code(stock_code)
         if corp is None:
-            return CompanyDoc(status="not_found", corp_name=ANCHOR_COMPANY, stock_code=ANCHOR_STOCK_CODE,
-                              error=f"기업 사전에 종목코드 {ANCHOR_STOCK_CODE}가 없습니다.")
-        base = dict(corp_code=corp.corp_code, stock_code=ANCHOR_STOCK_CODE, corp_name=ANCHOR_COMPANY)
+            name = ANCHOR_COMPANY if stock_code == ANCHOR_STOCK_CODE else ""
+            return CompanyDoc(status="not_found", corp_name=name, stock_code=stock_code,
+                              error=f"기업 사전에 종목코드 {stock_code}가 없습니다.")
+        base = dict(corp_code=corp.corp_code, stock_code=stock_code, corp_name=corp.corp_name)
         try:
             item = self.latest_annual(corp.corp_code, today)
-            sections = self.load_sections(item)
+            sections = self.load_sections(item, stock_code)
         except CompanyDocError as exc:
             log.warning("company_doc 실패(%s): %s", exc.status, exc)
             return CompanyDoc(status=exc.status, error=str(exc), **base)  # type: ignore[arg-type]

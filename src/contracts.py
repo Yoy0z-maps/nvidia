@@ -3,7 +3,8 @@
 [1] 뉴스·공시 agent의 입력(C0)과 출력(C1)을 정의한다. [2] 차수 배정, [4] 인사이트, 화면은
 이 모델로 C1을 검증한 뒤 사용한다. 필드를 바꿀 때는 SCHEMA_VERSION을 올리고 팀 리뷰를 받는다.
 
-프로토타입 범위: 기업은 SK하이닉스로 고정하고, 사용자는 분야(HBM, DRAM 등)만 고른다.
+1.2: 기준 기업을 사용자가 고른다 (C0.company, C0.stock_code). 생략하면 SK하이닉스(000660).
+     company_doc은 C1.company와 같은 기업의 문서여야 한다. 1.1 파일도 그대로 읽힌다.
 """
 from __future__ import annotations
 
@@ -14,12 +15,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-SCHEMA_VERSION = "1.1"
+SCHEMA_VERSION = "1.2"
 
-# 프로토타입 고정 기업 (config/settings.py의 SEED_COMPANY / SEED_STOCK_CODE 기본값과 같다)
+# 기본 기준 기업 (config/settings.py의 SEED_COMPANY / SEED_STOCK_CODE 기본값과 같다)
 ANCHOR_COMPANY = "SK하이닉스"
 ANCHOR_STOCK_CODE = "000660"
-AnchorCompany = Literal["SK하이닉스"]
 
 Status = Literal["ok", "partial", "error"]
 CompanyDocStatus = Literal["ok", "not_found", "parse_error"]
@@ -71,19 +71,38 @@ def _check_http_url(v: str) -> str:
 # C0 사용자 입력
 # ---------------------------------------------------------------------------
 class C0Input(_Contract):
-    """사용자는 분야만 입력한다. company는 SK하이닉스로 고정이며 생략하면 자동으로 채워진다."""
+    """사용자는 기업과 분야를 입력한다. 기업을 생략하면 SK하이닉스(000660)다.
+
+    company는 DART 기업 사전의 정식 이름을 쓴다 (화면·실행기가 이름이나 종목코드로 찾아 채운다).
+    stock_code를 주면 사업보고서를 그 종목코드로 찾는다. 기본 기업이면 생략해도 된다.
+    """
 
     request_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    company: AnchorCompany = ANCHOR_COMPANY
+    company: str = ANCHOR_COMPANY
+    stock_code: str = ""
     field: str = Field(min_length=1)
 
-    @field_validator("field")
+    @field_validator("field", "company")
     @classmethod
     def _strip(cls, v: str) -> str:
         v = v.strip()
         if not v:
             raise ValueError("빈 문자열은 허용하지 않습니다.")
         return v
+
+    @field_validator("stock_code")
+    @classmethod
+    def _v_stock_code(cls, v: str) -> str:
+        v = v.strip()
+        if v and not re.fullmatch(r"\d{6}", v):
+            raise ValueError(f"stock_code는 6자리 숫자여야 합니다: {v!r}")
+        return v
+
+    @model_validator(mode="after")
+    def _v_default_code(self) -> "C0Input":
+        if not self.stock_code and self.company == ANCHOR_COMPANY:
+            self.stock_code = ANCHOR_STOCK_CODE
+        return self
 
 
 # ---------------------------------------------------------------------------
@@ -200,9 +219,6 @@ class CompanyDoc(_Contract):
                 raise ValueError(f"status=ok이면 {missing} 값이 필요합니다.")
             if not self.sections:
                 raise ValueError("status=ok이면 sections가 1개 이상 필요합니다.")
-            if self.corp_name != ANCHOR_COMPANY or self.stock_code != ANCHOR_STOCK_CODE:
-                raise ValueError(f"company_doc은 {ANCHOR_COMPANY}({ANCHOR_STOCK_CODE}) 문서여야 합니다: "
-                                 f"{self.corp_name}({self.stock_code})")
         elif not self.error:
             raise ValueError(f"status={self.status}이면 error에 사유를 적어야 합니다.")
         ids = [s.section_id for s in self.sections]
@@ -230,11 +246,11 @@ class C1Bundle(_Contract):
     프롬프트에는 옮겨 적지 않는다. 뉴스 목록(news)과 핵심어(keywords)도 프롬프트 밖에 따로 둔다.
     """
 
-    schema_version: Literal["1.1"] = SCHEMA_VERSION
+    schema_version: Literal["1.1", "1.2"] = SCHEMA_VERSION
     status: Status
     errors: list[str] = Field(default_factory=list)
     request_id: str = Field(min_length=1)
-    company: AnchorCompany = ANCHOR_COMPANY
+    company: str = Field(default=ANCHOR_COMPANY, min_length=1)
     field: str = Field(min_length=1)
     news: list[NewsItem] = Field(default_factory=list, max_length=MAX_NEWS)
     issue_summary: str = ""
@@ -246,6 +262,9 @@ class C1Bundle(_Contract):
 
     @model_validator(mode="after")
     def _v_bundle(self) -> "C1Bundle":
+        doc = self.company_doc
+        if doc.status == "ok" and doc.corp_name != self.company:
+            raise ValueError(f"company_doc은 {self.company} 문서여야 합니다: {doc.corp_name}({doc.stock_code})")
         ranks = [n.rank for n in self.news]
         if ranks != list(range(1, len(ranks) + 1)):
             raise ValueError(f"news.rank는 1부터 순서대로여야 합니다: {ranks}")

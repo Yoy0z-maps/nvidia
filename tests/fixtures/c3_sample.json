@@ -1,0 +1,325 @@
+{
+  "schema_version": "1.0",
+  "status": "ok",
+  "errors": [],
+  "request_id": "00000000-0000-4000-8000-000000000001",
+  "field": "HBM",
+  "pool_version": "2026-11-27",
+  "assignments": [
+    {
+      "item_id": "COM-00126380",
+      "tier": 1,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.9,
+      "name": "삼성전자",
+      "item_type": "company"
+    },
+    {
+      "item_id": "COM-00445054",
+      "tier": 2,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.88,
+      "name": "하나마이크론",
+      "item_type": "company"
+    },
+    {
+      "item_id": "FLD-001",
+      "tier": 2,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.86,
+      "name": "후공정 패키징",
+      "item_type": "field"
+    },
+    {
+      "item_id": "COM-01205851",
+      "tier": 3,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.84,
+      "name": "HD현대일렉트릭",
+      "item_type": "company"
+    },
+    {
+      "item_id": "CAT-001",
+      "tier": 3,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.82,
+      "name": "데이터센터 전력 인프라",
+      "item_type": "category"
+    },
+    {
+      "item_id": "COM-00401731",
+      "tier": 3,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.8,
+      "name": "LG전자",
+      "item_type": "company"
+    },
+    {
+      "item_id": "CAT-002",
+      "tier": 3,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.78,
+      "name": "데이터센터 냉각 설비",
+      "item_type": "category"
+    },
+    {
+      "item_id": "COM-00535676",
+      "tier": 2,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.76,
+      "name": "테크윙",
+      "item_type": "company"
+    },
+    {
+      "item_id": "FLD-002",
+      "tier": 2,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.74,
+      "name": "HBM 검사 장비",
+      "item_type": "field"
+    },
+    {
+      "item_id": "COM-01365825",
+      "tier": 2,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.72,
+      "name": "피에스케이",
+      "item_type": "company"
+    },
+    {
+      "item_id": "FLD-003",
+      "tier": 2,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.7,
+      "name": "DRAM 전공정 장비",
+      "item_type": "field"
+    },
+    {
+      "item_id": "COM-00161383",
+      "tier": 1,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.68,
+      "name": "한미반도체",
+      "item_type": "company"
+    },
+    {
+      "item_id": "COM-00531014",
+      "tier": 1,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.66,
+      "name": "유진테크",
+      "item_type": "company"
+    },
+    {
+      "item_id": "COM-00252135",
+      "tier": 1,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.64,
+      "name": "주성엔지니어링",
+      "item_type": "company"
+    },
+    {
+      "item_id": "COM-01261893",
+      "tier": 1,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.62,
+      "name": "케이씨텍",
+      "item_type": "company"
+    },
+    {
+      "item_id": "FLD-004",
+      "tier": 2,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.6,
+      "name": "박막 증착 장비",
+      "item_type": "field"
+    },
+    {
+      "item_id": "FLD-005",
+      "tier": 2,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.58,
+      "name": "CMP 장비",
+      "item_type": "field"
+    },
+    {
+      "item_id": "FLD-006",
+      "tier": 2,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.56,
+      "name": "CMP 연마 소재",
+      "item_type": "field"
+    },
+    {
+      "item_id": "COM-00118804",
+      "tier": 2,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.54,
+      "name": "동진쎄미켐",
+      "item_type": "company"
+    },
+    {
+      "item_id": "FLD-007",
+      "tier": 2,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.52,
+      "name": "반도체 노광 소재",
+      "item_type": "field"
+    },
+    {
+      "item_id": "COM-00623661",
+      "tier": 2,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.5,
+      "name": "원익머트리얼즈",
+      "item_type": "company"
+    },
+    {
+      "item_id": "FLD-008",
+      "tier": 2,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.48,
+      "name": "반도체 공정용 특수가스",
+      "item_type": "field"
+    },
+    {
+      "item_id": "COM-00126371",
+      "tier": 2,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.46,
+      "name": "삼성전기",
+      "item_type": "company"
+    },
+    {
+      "item_id": "FLD-009",
+      "tier": 2,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.44,
+      "name": "AI 가속기용 패키지 기판",
+      "item_type": "field"
+    },
+    {
+      "item_id": "COM-00120030",
+      "tier": 3,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.42,
+      "name": "GS건설",
+      "item_type": "company"
+    },
+    {
+      "item_id": "COM-00149655",
+      "tier": 3,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.4,
+      "name": "삼성물산",
+      "item_type": "company"
+    },
+    {
+      "item_id": "CAT-003",
+      "tier": 3,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.38,
+      "name": "데이터센터 건설",
+      "item_type": "category"
+    },
+    {
+      "item_id": "COM-00571483",
+      "tier": 3,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.36,
+      "name": "오이솔루션",
+      "item_type": "company"
+    },
+    {
+      "item_id": "CAT-004",
+      "tier": 3,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.34,
+      "name": "데이터센터 광통신 모듈",
+      "item_type": "category"
+    },
+    {
+      "item_id": "COM-00126186",
+      "tier": 3,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.32,
+      "name": "삼성에스디에스",
+      "item_type": "company"
+    },
+    {
+      "item_id": "CAT-005",
+      "tier": 3,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.3,
+      "name": "클라우드 GPU 컴퓨팅",
+      "item_type": "category"
+    },
+    {
+      "item_id": "COM-00113207",
+      "tier": 3,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.28,
+      "name": "대한전선",
+      "item_type": "company"
+    },
+    {
+      "item_id": "CAT-006",
+      "tier": 3,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.26,
+      "name": "데이터센터 전력 케이블",
+      "item_type": "category"
+    },
+    {
+      "item_id": "COM-00231363",
+      "tier": 3,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.24,
+      "name": "LG유플러스",
+      "item_type": "company"
+    },
+    {
+      "item_id": "CAT-007",
+      "tier": 3,
+      "impact": "unclear",
+      "reason": "[가상] 테스트용 배정 이유입니다. 실제 분석 결과가 아닙니다.",
+      "confidence": 0.22,
+      "name": "IDC 코로케이션",
+      "item_type": "category"
+    }
+  ]
+}

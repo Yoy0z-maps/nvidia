@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -79,6 +80,7 @@ class OpenAILLM:
         self.temperature = temperature
         self.max_retries = max_retries
         self.usage = Usage()
+        self._usage_lock = threading.Lock()  # 동시 호출에서 사용량 합계가 어긋나지 않게 한다
 
     # ---- 시작 단계 점검 ----
     def check_model(self) -> None:
@@ -99,6 +101,10 @@ class OpenAILLM:
             raise LLMBudgetExceeded(f"LLM 호출 예산({self.max_calls}) 소진 - purpose={purpose}")
 
     def _record(self, resp, purpose: str) -> None:
+        with self._usage_lock:
+            self._add_usage(resp, purpose)
+
+    def _add_usage(self, resp, purpose: str) -> None:
         self.usage.calls += 1
         u = getattr(resp, "usage", None)
         it = getattr(u, "input_tokens", 0) or 0
