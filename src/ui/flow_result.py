@@ -170,38 +170,57 @@ def render_flow(state, pool) -> None:
                     config={"displayModeBar": False})
 
 
+def _row_cells(a, ins) -> tuple[str, str, str, str]:
+    """(영향 배지, 이유, 확신도 막대, 가설 근거 배지)"""
+    lab, fg, bg, _ = IMPACT[a.impact]
+    kinds = [evidence_kind(i) for i in ins.get(a.item_id, [])]
+    ev = ("verified" if "verified" in kinds else "recovered" if "recovered" in kinds else "none") if kinds else ""
+    ev_html = badge(EVIDENCE_TEXT[ev], *EVIDENCE_COLORS[ev]) if ev else "<span style='opacity:.45'>-</span>"
+    bar = (f"<div style='width:70px;height:6px;border-radius:3px;background:rgba(128,128,128,.18)'>"
+           f"<div style='width:{a.confidence * 100:.0f}%;height:6px;border-radius:3px;background:#6366f1'></div></div>"
+           f"<span style='font-size:11.5px;opacity:.7'>{a.confidence:.2f}</span>")
+    return badge(lab, fg, bg), f"<td style='font-size:13px'>{_e(a.reason)}</td>", bar, ev_html
+
+
+def _table(head: list[str], rows: list[str]) -> None:
+    st.markdown('<table class="mr-table"><thead><tr>' + "".join(f"<th style='white-space:nowrap'>{h}</th>" for h in head)
+                + "</tr></thead><tbody>" + "".join(rows) + "</tbody></table>", unsafe_allow_html=True)
+
+
 def render_item_table(state, pool) -> None:
-    c3 = state.c3
+    """항목별 영향 분석을 기업 표와 분야·카테고리 표 두 개로 나눠 보여 준다."""
     by_item = {i.item_id: i for i in pool.items} if pool else {}
     ins = insight_by_item(state.c5)
-    st.markdown("##### 항목별 영향 분석")
+    rows = sorted(state.c3.assignments, key=lambda a: (a.tier, -a.confidence))
+    companies = [a for a in rows if a.item_type == "company"]
+    themes = [a for a in rows if a.item_type != "company"]
+
+    st.markdown(f"##### 기업별 영향 분석 ({len(companies)}개)")
     body = []
-    for a in sorted(c3.assignments, key=lambda a: (a.tier, -a.confidence)):
+    for a in companies:
         it = by_item.get(a.item_id)
-        lab, fg, bg, _ = IMPACT[a.impact]
-        sub = it.stock_code if it and it.stock_code else ""
-        if it and it.rep_companies:
-            sub = "대표: " + ", ".join(by_item[r].name for r in it.rep_companies if r in by_item)
-        kinds = [evidence_kind(i) for i in ins.get(a.item_id, [])]
-        ev = ("verified" if "verified" in kinds else "recovered" if "recovered" in kinds else "none") if kinds else ""
-        ev_html = (badge(EVIDENCE_TEXT[ev], *EVIDENCE_COLORS[ev]) if ev
-                   else "<span style='opacity:.45'>-</span>")
-        bar = (f"<div style='width:70px;height:6px;border-radius:3px;background:rgba(128,128,128,.18)'>"
-               f"<div style='width:{a.confidence * 100:.0f}%;height:6px;border-radius:3px;background:#6366f1'></div></div>"
-               f"<span style='font-size:11.5px;opacity:.7'>{a.confidence:.2f}</span>")
-        body.append(
-            "<tr>"
-            f"<td><b>{_e(a.name)}</b><br><span style='opacity:.6;font-size:12px'>{_e(sub)}</span></td>"
-            f"<td>{_e(TYPE_LABEL.get(a.item_type, a.item_type))}</td>"
-            f"<td>{a.tier}차</td>"
-            f"<td>{badge(lab, fg, bg)}</td>"
-            f"<td style='font-size:13px'>{_e(a.reason)}</td>"
-            f"<td>{bar}</td>"
-            f"<td>{ev_html}</td>"
-            "</tr>")
-    st.markdown('<table class="mr-table"><thead><tr><th>항목</th><th>구분</th><th>차수</th><th>영향 방향</th>'
-                '<th>배정 이유</th><th>확신도</th><th>가설 근거</th></tr></thead><tbody>'
-                + "".join(body) + "</tbody></table>", unsafe_allow_html=True)
+        impact, reason, bar, ev = _row_cells(a, ins)
+        code = it.stock_code if it and it.stock_code else ""
+        body.append(f"<tr><td><b>{_e(a.name)}</b><br><span style='opacity:.6;font-size:12px'>{_e(code)}</span></td>"
+                    f"<td style='white-space:nowrap'>{a.tier}차</td><td style='white-space:nowrap'>{impact}</td>{reason}<td>{bar}</td><td>{ev}</td></tr>")
+    if body:
+        _table(["기업", "차수", "영향 방향", "배정 이유", "확신도", "가설 근거"], body)
+    else:
+        st.caption("분류된 기업이 없습니다.")
+
+    st.markdown(f"##### 분야·카테고리별 영향 분석 ({len(themes)}개)")
+    body = []
+    for a in themes:
+        it = by_item.get(a.item_id)
+        impact, reason, bar, ev = _row_cells(a, ins)
+        reps = ", ".join(by_item[r].name for r in (it.rep_companies or []) if r in by_item) if it else ""
+        body.append(f"<tr><td><b>{_e(a.name)}</b></td><td style='white-space:nowrap'>{_e(TYPE_LABEL.get(a.item_type, a.item_type))}</td>"
+                    f"<td style='font-size:13px'>{_e(reps) or '-'}</td>"
+                    f"<td style='white-space:nowrap'>{a.tier}차</td><td style='white-space:nowrap'>{impact}</td>{reason}<td>{bar}</td><td>{ev}</td></tr>")
+    if body:
+        _table(["분야·카테고리", "구분", "대표 기업", "차수", "영향 방향", "배정 이유", "확신도", "가설 근거"], body)
+    else:
+        st.caption("분류된 분야·카테고리가 없습니다.")
 
 
 def render_final(state, pool, insight_cards) -> None:
