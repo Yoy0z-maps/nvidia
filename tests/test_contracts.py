@@ -19,7 +19,7 @@ def load_sample() -> dict:
 
 def test_sample_is_valid_and_complete():
     c1 = C1Bundle.model_validate(load_sample())
-    assert c1.schema_version == SCHEMA_VERSION
+    assert c1.schema_version in ("1.1", SCHEMA_VERSION)   # 1.1 샘플도 그대로 읽힌다
     assert len(c1.news) == 10
     assert c1.company_doc.missing_section_ids == []
     assert [s.section_id for s in c1.company_doc.sections] == list(SECTION_TITLES)
@@ -30,30 +30,31 @@ def test_json_round_trip():
     assert C1Bundle.model_validate_json(c1.model_dump_json()) == c1
 
 
-def test_c0_company_is_fixed():
+def test_c0_company_defaults_to_anchor():
     c0 = C0Input(field=" HBM ")
-    assert c0.company == ANCHOR_COMPANY == "SK하이닉스"
+    assert c0.company == ANCHOR_COMPANY == "SK하이닉스" and c0.stock_code == "000660"
     assert c0.field == "HBM"
     assert c0.request_id
-    assert C0Input(company="SK하이닉스", field="DRAM").company == ANCHOR_COMPANY
+    other = C0Input(company=" 삼성전자 ", stock_code="005930", field="HBM")
+    assert (other.company, other.stock_code) == ("삼성전자", "005930")
     with pytest.raises(ValidationError):
-        C0Input(company="삼성전자", field="HBM")
+        C0Input(company="삼성전자", stock_code="5930x", field="HBM")
     with pytest.raises(ValidationError):
         C0Input(field="  ")
 
 
-def test_c1_company_is_fixed():
+def test_c1_company_must_match_company_doc():
     data = load_sample()
     data["company"] = "삼성전자"
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="company_doc은 삼성전자"):
         C1Bundle.model_validate(data)
 
 
-def test_company_doc_must_be_anchor():
+def test_c1_other_company_ok():
     data = load_sample()
+    data["company"] = data["company_doc"]["corp_name"] = "삼성전자"
     data["company_doc"]["stock_code"] = "005930"
-    with pytest.raises(ValidationError, match="SK하이닉스"):
-        C1Bundle.model_validate(data)
+    assert C1Bundle.model_validate(data).company == "삼성전자"
 
 
 def test_unknown_field_rejected():

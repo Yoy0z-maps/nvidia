@@ -31,9 +31,8 @@ from src.llm import LLM, OpenAILLM  # noqa: E402
 CALL_TIMEOUT = 20  # 초. PRD의 30초 안에 끝내기 위한 호출 하나의 제한 (PRD에 없는 값)
 
 
-def run(c1_path: Path, search_path: Path, llm: LLM, out_dir: Path) -> tuple[C5, dict, Path]:
-    c1 = C1Bundle.model_validate_json(c1_path.read_text(encoding="utf-8-sig"))
-    search = json.loads(search_path.read_text(encoding="utf-8-sig"))
+def generate(c1: C1Bundle, search: dict, llm: LLM) -> tuple[C5, dict]:
+    """C1 + 검색 결과(run_insight_search.search가 만든 dict) → C5와 품질 확인용 meta."""
     hin = build_hypothesis_input(c1, SearchPlan.model_validate(search["plan"]),
                                  AdapterResult.model_validate(search["result"]))
 
@@ -53,12 +52,49 @@ def run(c1_path: Path, search_path: Path, llm: LLM, out_dir: Path) -> tuple[C5, 
         "input": {"items": len(hin.items), "chunks": len(hin.chunks), "calls": len(hin.calls)},
         "draft": draft.model_dump(),
     }
-    out_dir.mkdir(parents=True, exist_ok=True)
+    return c5, meta
+
+
+def save(c5: C5, meta: dict, c5_path: Path, meta_path: Path) -> None:
+    c5_path.parent.mkdir(parents=True, exist_ok=True)
+    c5_path.write_text(json.dumps(c5.model_dump(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def run(c1_path: Path, search_path: Path, llm: LLM, out_dir: Path) -> tuple[C5, dict, Path]:
+    c1 = C1Bundle.model_validate_json(c1_path.read_text(encoding="utf-8-sig"))
+    search = json.loads(search_path.read_text(encoding="utf-8-sig"))
+    c5, meta = generate(c1, search, llm)
     path = out_dir / f"c5_{c1.field}_{c1.request_id}.json"
-    path.write_text(json.dumps(c5.model_dump(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    (out_dir / f"c5_meta_{c1.field}_{c1.request_id}.json").write_text(
-        json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    save(c5, meta, path, out_dir / f"c5_meta_{c1.field}_{c1.request_id}.json")
     return c5, meta, path
+
+
+def make_llm(settings) -> OpenAILLM:
+    """가설 생성 전용 클라이언트. 30초 제한이 있어 재시도하지 않는다 (openai 자체 재시도와 래퍼 재시도 모두)."""
+    from openai import OpenAI
+    client = OpenAI(api_key=settings.openai_api_key, timeout=CALL_TIMEOUT, max_retries=0)
+    return OpenAILLM(settings.openai_api_key, settings.llm_model, max_calls=MAX_INSIGHTS, max_retries=1, client=client)
+
+
+def summary_lines(c5: C5, meta: dict) -> list[str]:
+    verified = sum(i.evidence_status == "verified" for i in c5.insights)
+    recovered_only = sum(i.evidence_status == "unverified" and bool(i.evidence) for i in c5.insights)
+    quotes = sum(len(row["evidence"]) for row in meta["draft"]["insights"])
+    matches = [e.match for i in c5.insights for e in i.evidence]
+    before = sum(meta["search_seconds"].values())
+    lines = [
+        f"status    : {c5.status}",
+        f"가설      : {len(c5.insights)}개 (원문 인용 있음 {verified}, 복원 인용 있음 {recovered_only}, "
+        f"근거 없음 {len(c5.insights) - verified - recovered_only})",
+        f"인용      : LLM이 쓴 {quotes}개 → C5 근거 원문 {matches.count('exact')}개, 복원 {matches.count('recovered')}개",
+        f"시간(초)  : 가설 생성 {meta['seconds']['hypothesis_llm']} + 검색 단계 {before:.2f} "
+        f"(검색 캐시 {meta['search_cache_hits']}건)",
+    ]
+    for i in c5.insights:
+        label = "원문 인용 있음" if i.evidence_status == "verified" else "복원 인용 있음" if i.evidence else "근거 없음"
+        lines.append(f"  {i.insight_id} {i.tier}차 [{label}] {', '.join(i.item_ids)} {i.hypothesis}")
+    return lines + [f"  - {e}" for e in c5.errors]
 
 
 def main() -> int:
@@ -73,28 +109,8 @@ def main() -> int:
         return 2
     setup_logging(s)
 
-    # 30초 제한이 있어 재시도하지 않는다 (openai 자체 재시도와 래퍼 재시도 모두)
-    from openai import OpenAI
-    client = OpenAI(api_key=s.openai_api_key, timeout=CALL_TIMEOUT, max_retries=0)
-    llm = OpenAILLM(s.openai_api_key, s.llm_model, max_calls=MAX_INSIGHTS, max_retries=1, client=client)
-    c5, meta, path = run(args.c1, args.search, llm, s.runs_dir / "c5")
-
-    verified = sum(i.evidence_status == "verified" for i in c5.insights)
-    recovered_only = sum(i.evidence_status == "unverified" and bool(i.evidence) for i in c5.insights)
-    quotes = sum(len(row["evidence"]) for row in meta["draft"]["insights"])
-    matches = [e.match for i in c5.insights for e in i.evidence]
-    before = sum(meta["search_seconds"].values())
-    print(f"status    : {c5.status}")
-    print(f"가설      : {len(c5.insights)}개 (원문 인용 있음 {verified}, 복원 인용 있음 {recovered_only}, "
-          f"근거 없음 {len(c5.insights) - verified - recovered_only})")
-    print(f"인용      : LLM이 쓴 {quotes}개 → C5 근거 원문 {matches.count('exact')}개, 복원 {matches.count('recovered')}개")
-    print(f"시간(초)  : 가설 생성 {meta['seconds']['hypothesis_llm']} + 검색 단계 {before:.2f} "
-          f"(검색 캐시 {meta['search_cache_hits']}건)")
-    for i in c5.insights:
-        label = "원문 인용 있음" if i.evidence_status == "verified" else "복원 인용 있음" if i.evidence else "근거 없음"
-        print(f"  {i.insight_id} {i.tier}차 [{label}] {', '.join(i.item_ids)} {i.hypothesis}")
-    for e in c5.errors:
-        print(f"  - {e}")
+    c5, meta, path = run(args.c1, args.search, make_llm(s), s.runs_dir / "c5")
+    print("\n".join(summary_lines(c5, meta)))
     print(f"저장      : {path}")
     return 0 if c5.status != "error" else 1
 

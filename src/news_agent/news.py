@@ -29,8 +29,26 @@ MAX_PAGES = 10               # 검색어당 최대 페이지 (display 100 기준
 MAX_START = 1000             # 네이버 검색 API의 start 최댓값
 MAX_EVENT_CANDIDATES = 150   # 사건 묶기에 LLM으로 보낼 최대 기사 수
 
-# 입력 기업 표기 (SK하이닉스 고정). 제목에는 '하이닉스'만 쓰는 경우가 많다.
+# 기본 기업(SK하이닉스) 표기. 제목에는 '하이닉스'만 쓰는 경우가 많다.
 COMPANY_TERMS = ("SK하이닉스", "하이닉스", "SK hynix", "hynix")
+# 그룹 접두어를 떼어도 뜻이 남는 경우 (예: SK하이닉스 → 하이닉스, LG에너지솔루션 → 에너지솔루션은 제외)
+_GROUP_PREFIX = re.compile(r"^(SK|LG|GS|CJ|HD|KT|LS|DB|HL|OCI|에스케이|엘지)\s*")
+_CORP_SUFFIX = re.compile(r"\s*(\(주\)|㈜|주식회사)\s*")
+
+
+def company_terms(company: str) -> tuple[str, ...]:
+    """뉴스에서 기업을 알아볼 표기. 기본 기업은 정해 둔 표기를, 그 밖에는 이름(법인 표기 제거)을 쓴다."""
+    name = _CORP_SUFFIX.sub("", company).strip()
+    if name in COMPANY_TERMS:
+        return COMPANY_TERMS
+    terms = [name]
+    short = _GROUP_PREFIX.sub("", name)
+    if short != name and len(short) >= 3 and short not in ("전자", "화학", "이노텍"):
+        terms.append(short)
+    return tuple(dict.fromkeys(terms))
+
+
+_terms_for = company_terms   # collect_news의 같은 이름 인자와 구분
 TITLE_SIMILARITY = 0.9    # 정규화한 제목의 글자 유사도가 이 이상이면 같은 사건
 WORD_OVERLAP = 0.8        # 또는 제목 단어가 이 비율 이상 겹치면 같은 사건
 # 주가·시황 기사 제목 표현. 이런 기사는 분야 사업 분석에 도움이 적어 맨 뒤 순위로 미룬다.
@@ -286,7 +304,8 @@ def within(articles: list[NewsArticle], since: dt.datetime, until: dt.datetime) 
 
 def collect_news(client, company: str, field: str, synonyms: Iterable[str] = (), limit: int = MAX_NEWS,
                  llm=None, days: int = WINDOW_DAYS, now: dt.datetime | None = None, display: int = 100,
-                 max_pages: int = MAX_PAGES, fetch_body: bool = True) -> list[NewsArticle]:
+                 max_pages: int = MAX_PAGES, fetch_body: bool = True,
+                 company_terms: Iterable[str] | None = None) -> list[NewsArticle]:
     """최근 days일 뉴스 → 정제·중복 제거 → 서로 다른 사건 limit개(모자라면 최신 기사로 채움) → 본문.
 
     llm을 주면 사건 단위로 겹치지 않게 고르고, 없으면 규칙 기반(우선순위·최신순)으로 고른다.
@@ -297,7 +316,7 @@ def collect_news(client, company: str, field: str, synonyms: Iterable[str] = (),
     raw: list[dict] = []
     for q in build_queries(company, field, synonyms):
         raw += search_window(client, q, since, display=display, max_pages=max_pages)
-    pool = within(dedupe(parse_items(raw, [field, *synonyms])), since, now)
+    pool = within(dedupe(parse_items(raw, [field, *synonyms], company_terms or _terms_for(company))), since, now)
     articles = select_distinct_events(pool, llm, limit, days)
     oldest = min((_ts(a) for a in pool), default=None)
     log.info("뉴스 %d건 수집 → %d일 범위 %d건 (가장 오래된 기사 %s) → 선택 %d건, 사건 %d개 (분야=%s)",
